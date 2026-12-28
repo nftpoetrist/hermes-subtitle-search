@@ -1,0 +1,8 @@
+[project]
+name = "hermes-subtitle-search"
+version = "0.1.0"
+description = "Hermes Agent plugin: find where something is said in subtitle files, read them by time, and check them"
+requires-python = ">=3.11"
+license = "MIT"
+# Standard library only.
+dependencies = []

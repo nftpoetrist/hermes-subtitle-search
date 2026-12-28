@@ -1,0 +1,27 @@
+name: subtitle-search
+version: 0.1.0
+manifest_version: 2
+api_version: 1
+description: Find where something is said in subtitle files (.srt, .vtt), read them by time and check them, offline
+author: nftpoetrist
+license: MIT
+homepage: https://github.com/nftpoetrist/hermes-subtitle-search
+tags: [subtitles, captions, srt, webvtt, transcripts, offline]
+requires_hermes: ">=0.23.4"
+provides_tools:
+  - subtitles_search
+  - subtitles_read
+  - subtitles_check
+config_schema:
+  paths:
+    type: list
+    default: []
+    description: >-
+      .srt and .vtt files, or folders to look for them in (subfolders included; hidden folders and symbolic
+      links are skipped).
+  encoding:
+    type: string
+    default: ""
+    description: >-
+      Character set of files that are not UTF-8 or UTF-16, such as windows-1254, iso-8859-2 or gb18030.
+      Default: windows-1252.
