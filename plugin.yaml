@@ -17,8 +17,9 @@ config_schema:
     type: list
     default: []
     description: >-
-      .srt and .vtt files, or folders to look for them in (subfolders included; hidden folders and symbolic
-      links are skipped).
+      .srt and .vtt files, or folders to look for them in (subfolders included). Hidden files and folders and
+      symbolic links inside a folder are skipped; a file or folder named here is read whatever its name, also
+      through a symbolic link.
   encoding:
     type: string
     default: ""

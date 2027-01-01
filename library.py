@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time as clock
 import unicodedata
 from bisect import bisect_right
@@ -157,7 +158,11 @@ class Library:
                 self.problems.append(f"{file} and the files after it were not read: more than {MAX_SECONDS} s; pass file")
                 return
             try:
-                size = path.stat().st_size
+                info = path.stat()
+                if not stat.S_ISREG(info.st_mode):  # opening a named pipe would wait for a writer, maybe for ever
+                    self.problems.append(f"{file}: not a regular file, not read")
+                    continue
+                size = info.st_size
                 if size > MAX_FILE_BYTES:
                     self.problems.append(f"{file}: larger than {MAX_FILE_BYTES // 2**20} MB, not read")
                     continue

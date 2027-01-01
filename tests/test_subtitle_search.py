@@ -9,6 +9,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -454,6 +455,9 @@ def test_the_encoding_setting(plugin, tmp_path):
 
 # --- Files, safety and limits ----------------------------------------------------------------------------
 
+HELLO = "00:00:01,000 --> 00:00:02,000\nhello"
+
+
 def test_files_hidden_folders_and_links(plugin, tmp_path):
     cue = "00:00:01,000 --> 00:00:02,000\n{}"
     for place in ("a/x/s.srt", "b/x/s.srt", "a/.hidden/s.srt", "a/.s.srt", "a/s.txt", "outside/s.srt"):
@@ -468,6 +472,39 @@ def test_files_hidden_folders_and_links(plugin, tmp_path):
     for name in (".hidden", ".s.srt", "link", "outside", str(single)):
         assert "no configured file" in tools["subtitles_read"](file=name)["error"]
     assert tools["subtitles_read"](file="x/s.srt")["cues"] == ["00:00:01.000 said in a/x/s.srt"]  # its exact name
+
+
+def test_what_the_settings_name_is_read_whatever_its_name(plugin, tmp_path):
+    """Folders are filtered inside; a file or folder the user names is not, also when it is hidden or a link."""
+    any_name, hidden = _write(tmp_path / "1/any.data", HELLO), _write(tmp_path / "2/.s.srt", HELLO)
+    link, linked, dotted = tmp_path / "l.data", tmp_path / "linked", tmp_path / ".dotted"
+    link.symlink_to(_write(tmp_path / "3/s.srt", HELLO))
+    linked.symlink_to(_write(tmp_path / "4/s.srt", HELLO).parent, target_is_directory=True)
+    for name in ("s.srt", ".s.srt", "s.data", ".in/s.srt"):
+        _write(dotted / name, HELLO)
+        _write(tmp_path / "4" / name, HELLO)
+    (dotted / "link.srt").symlink_to(tmp_path / "3/s.srt")
+    out = _tools(plugin, any_name, hidden, link, dotted, linked)["subtitles_search"](query="hello")
+    assert [m["file"] for m in out["matches"]] == ["any.data", ".s.srt", "l.data", "s.srt", "linked/s.srt"]
+    assert "problems" not in out
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_is_reported_and_never_waited_for(plugin, tmp_path):
+    _write(tmp_path / "a/x.srt", HELLO)
+    os.mkfifo(tmp_path / "a/pipe.srt")
+    tools, done = _tools(plugin, tmp_path / "a"), {}
+    calls = {"subtitles_search": {"query": "hello"}, "subtitles_check": {}}
+
+    def call():
+        done.update({name: tools[name](**args) for name, args in calls.items()})
+
+    thread = threading.Thread(target=call, daemon=True)  # opening the pipe would wait for a writer
+    thread.start()
+    thread.join(10)
+    assert done, "a tool waits for the pipe"
+    for out in done.values():
+        assert out["files_read"] == 1 and out["problems"] == ["pipe.srt: not a regular file, not read"]
 
 
 def test_reads_nothing_else_and_writes_nothing(plugin, folder, monkeypatch):

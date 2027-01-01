@@ -42,9 +42,11 @@ plugins:
         encoding: windows-1254      # optional: for older files that are not UTF-8
 ```
 
-In a folder and its subfolders, the files read are those ending in `.srt` and `.vtt`. Hidden folders, hidden files and
-symbolic links are skipped, and a file reached by two paths is read once. Files are named by their path inside the
-configured folder (`Series/S01E02.en.srt`).
+A file named in `paths` is read whatever its name, and a folder named there is looked through whatever its name, also
+when they are hidden or symbolic links. In these folders and their subfolders, the files read are those ending in `.srt`
+and `.vtt`; the hidden folders, hidden files and symbolic links in them are skipped. A file reached by two paths is read
+once. Anything that is not a regular file, such as a named pipe, is reported and not read. Files are named by their path
+inside the configured folder (`Series/S01E02.en.srt`).
 
 ## How it reads subtitles
 
