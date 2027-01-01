@@ -14,6 +14,9 @@ import time
 from pathlib import Path
 
 import pytest
+from hermes_sdk import ToolError
+from hermes_sdk.testing import FakeServices, TestHost
+from hermes_sdk.tools import ArgumentError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -104,24 +107,26 @@ def library(plugin):
     return sys.modules[f"{ROOT.name}.library"]
 
 
-class _Ctx:
-    """The slice of Hermes's PluginContext this plugin uses."""
+def _host(plugin, **settings):
+    return TestHost(plugin.plugin, services=FakeServices(settings=settings))
 
-    def __init__(self, settings):
-        self.settings, self.tools = settings, {}
 
-    def get_config(self, key, default=None):
-        return self.settings.get(key, default)
-
-    def register_tool(self, **kw):
-        self.tools[kw["name"]] = kw
+def _call(host, name, args):
+    """A tool's answer as the model gets it: an error, or a result that survives JSON."""
+    try:
+        out = host.call_tool(name, args)
+    except ArgumentError as refused:
+        return {"error": str(refused)}
+    return {"error": out.message} if isinstance(out, ToolError) else json.loads(json.dumps(out, allow_nan=False))
 
 
 def _tools(plugin, *paths, **settings):
-    ctx = _Ctx({"paths": [str(p) for p in paths], **settings})
-    plugin.register(ctx)
-    return {name: (lambda handler: lambda **args: json.loads(handler(args)))(kw["handler"])
-            for name, kw in ctx.tools.items()}
+    def caller(name):
+        def call(**args):
+            with _host(plugin, paths=[str(p) for p in paths], **settings) as host:
+                return _call(host, name, args)
+        return call
+    return {tool.name: caller(tool.name) for tool in plugin.plugin.tools}
 
 
 def _write(path: Path, text):
@@ -144,20 +149,21 @@ def tools(plugin, folder):
     return _tools(plugin, folder)
 
 
-def test_registers_the_declared_tools_only_while_configured(plugin):
-    ctx = _Ctx({})
-    plugin.register(ctx)
-    declared = (ROOT / "plugin.yaml").read_text(encoding="utf-8")
-    assert list(ctx.tools) == ["subtitles_search", "subtitles_read", "subtitles_check"]
-    assert all(f"  - {name}\n" in declared for name in ctx.tools)
-    assert not any(kw["check_fn"]() for kw in ctx.tools.values())
-    ctx.settings["paths"] = "/somewhere"
-    assert all(kw["check_fn"]() for kw in ctx.tools.values())
-    ctx.settings["paths"] = [""]
-    assert not any(kw["check_fn"]() for kw in ctx.tools.values())
-    assert "settings.paths" in json.loads(ctx.tools["subtitles_check"]["handler"]({}))["error"]
-    ctx.settings["paths"] = []
-    assert "no paths" in json.loads(ctx.tools["subtitles_search"]["handler"]({"query": "a"}))["error"]
+def test_declares_its_tools_and_offers_them_only_while_configured(plugin):
+    names, declared = [tool.name for tool in plugin.plugin.tools], (ROOT / "plugin.yaml").read_text(encoding="utf-8")
+    assert names == ["subtitles_search", "subtitles_read", "subtitles_check"]
+    assert all(f"  - {name}\n" in declared for name in names)
+    assert {tool.toolset for tool in plugin.plugin.tools} == {"subtitle_search"}
+    with _host(plugin) as host:
+        settings = host.services.settings
+        assert not any(map(host.is_tool_available, names))
+        settings.set("paths", "/somewhere")
+        assert all(map(host.is_tool_available, names))
+        settings.set("paths", [""])
+        assert not any(map(host.is_tool_available, names))
+        assert "settings.paths" in _call(host, "subtitles_check", {})["error"]
+        settings.set("paths", [])
+        assert "no paths" in _call(host, "subtitles_search", {"query": "a"})["error"]
 
 
 # --- SubRip ----------------------------------------------------------------------------------------------
@@ -427,18 +433,31 @@ def test_exact_limits_are_fine(cues, library):
 
 
 @pytest.mark.parametrize("tool, args, message", [
-    ("subtitles_search", {}, "query is required"), ("subtitles_search", {"query": " "}, "query is required"),
-    ("subtitles_search", {"query": 3}, "query must be text"), ("subtitles_search", {"query": "x" * 301}, "at most 300"),
-    ("subtitles_search", {"query": "a", "context": 11}, "context must be an integer"),
-    ("subtitles_search", {"query": "a", "limit": True}, "limit must be"),
+    ("subtitles_search", {}, "query: Field required"), ("subtitles_search", {"query": " "}, "query: Field required"),
+    ("subtitles_search", {"query": 3}, "query: Input should be a valid string"), ("subtitles_search", {"query": "x" * 301}, "at most 300"),
+    ("subtitles_search", {"query": "a", "context": 11}, "context: Input should be less than or equal to 10"),
+    ("subtitles_search", {"query": "a", "limit": True}, "limit: Input should be a valid integer"),
     ("subtitles_search", {"query": "a", "file": "nope"}, "no configured file has 'nope' in its name"),
-    ("subtitles_read", {}, "file is required"), ("subtitles_read", {"file": "e"}, "several files match"),
+    ("subtitles_read", {}, "file: Field required"), ("subtitles_read", {"file": "e"}, "several files match"),
     ("subtitles_read", {"file": "film", "from": "noon"}, "from: write a time as"),
     ("subtitles_read", {"file": "film", "from": "2:00", "to": "1:00"}, "to must be after from"),
-    ("subtitles_check", {"kind": "spelling"}, "kind must be one of"), ("subtitles_check", {"style": "yes"}, "style must be true"),
+    ("subtitles_check", {"kind": "spelling"}, "kind: Input should be 'unreadable', "), ("subtitles_check", {"style": "yes"}, "style: Input should be a valid boolean"),
 ])
 def test_bad_arguments(tools, tool, args, message):
     assert message in tools[tool](**args)["error"]
+
+
+def test_errors_come_back_as_answers(tools, library, monkeypatch):
+    assert tools["subtitles_check"](file="nope")["error"].startswith("no ")
+    monkeypatch.setattr(library, "check", lambda *args: 1 / 0)
+    assert tools["subtitles_check"]()["error"] == "subtitles_check failed: division by zero"
+
+
+def test_empty_and_unknown_arguments_count_as_not_given(tools):
+    plain = tools["subtitles_search"](query="jerk")
+    assert plain["total"] == 2
+    assert tools["subtitles_search"](query=" jerk ", speaker=None, file="", context=None, limit=20.0, offset=None, unknown=1) == plain
+    assert tools["subtitles_read"](file=" talk ") == tools["subtitles_read"](file="talk")
 
 
 def test_the_encoding_setting(plugin, tmp_path):

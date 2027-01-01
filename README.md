@@ -29,6 +29,8 @@ They are offered to the model only while at least one path is configured.
 hermes plugins install subtitle-search --enable
 ```
 
+Hermes Agent 1.1.0 or later is needed.
+
 ## Configure
 
 ```yaml
@@ -81,8 +83,11 @@ not read.
 
 ## Tests
 
+The plugin is written with Hermes's plugin SDK, `hermes_sdk`, which comes with Hermes Agent 1.1.0 and later and is not on
+PyPI. Point `PYTHONPATH` at a Hermes Agent checkout, in a Python that has `pytest` and `pydantic`:
+
 ```bash
-python -m pytest -c tests/pytest.ini tests
+PYTHONPATH=/path/to/hermes-agent python -m pytest -c tests/pytest.ini tests
 ```
 
 Set `SUBTITLE_SEARCH_REAL` to `.srt` files or folders to also read real files and compare the times and texts with the
