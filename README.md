@@ -4,8 +4,8 @@ A [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin for **subt
 `.vtt`): of films and series, lectures, meeting recordings, or captions downloaded with a video. The agent can find
 where something is said, read what is said between two times, and find mistakes in the files.
 
-Everything is read on your machine, read-only, with Python's standard library. No model is downloaded and no video is
-opened. This plugin is not affiliated with any of the programs or services named here.
+Everything is read on your machine, read-only, with Python's standard library. No model and no video is
+downloaded. This plugin is not affiliated with any of the programs or services named here.
 
 ## Tools
 
